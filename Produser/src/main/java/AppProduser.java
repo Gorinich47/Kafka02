@@ -18,33 +18,51 @@ public class AppProduser {
 
     public static void main(String[] args){
         try(KafkaProducer<Long, Person> producer = new KafkaProducer<>(KafkaConfig.getProducerConfig())){
-            for (int i=0; i<MAX_MSG; i++) {
-                Person person = createPerson(i);
-                long timeStamp = System.currentTimeMillis();
-                // Создание объекта сообщения для отправки
 
-                // Каждое сообщение класса это ProducerRecord
-                ProducerRecord<Long, Person> producerRec = new ProducerRecord<Long, Person>(
-                        KafkaConfig.TOPIC,
-                        KafkaConfig.PARTITION_NUMBER,
-                        timeStamp,
-                        person.getId(),
-                        person
-                );
-                producer.send(producerRec, new Callback() {
-                    // callback запускается когда отправка будет завершена
-                            @Override
-                            public void onCompletion(RecordMetadata metadata, Exception exception) {
-                                if (exception!=null){
-                                    toLogError(producerRec, exception);
-                                } else {
-                                    toLog(producerRec, metadata);
-                                }
+            producer.initTransactions();// инициализация транзакций
+
+            try {
+                producer.beginTransaction();
+
+
+                for (int i = 0; i < MAX_MSG; i++) {
+                    Person person = createPerson(i);
+                    long timeStamp = System.currentTimeMillis();
+                    // Создание объекта сообщения для отправки
+
+                    // Каждое сообщение класса это ProducerRecord
+                    ProducerRecord<Long, Person> producerRec = new ProducerRecord<Long, Person>(
+                            KafkaConfig.TOPIC,
+                            KafkaConfig.PARTITION_NUMBER,
+                            timeStamp,
+                            person.getId(),
+                            person
+                    );
+                    producer.send(producerRec, new Callback() {
+                        // callback запускается когда отправка будет завершена
+                        @Override
+                        public void onCompletion(RecordMetadata metadata, Exception exception) {
+                            if (exception != null) {
+                                toLogError(producerRec, exception);
+                            } else {
+                                toLog(producerRec, metadata);
                             }
-                        });
+                        }
+                    });
 
+                }
+                producer.commitTransaction();
+                logger.info("Все данные успешно переданы");
+
+
+            } catch (Exception e){
+                producer.abortTransaction(); // откат отправки сообщений
+                logger.error("Ошибка при отправке сообщений в кафку",e);
+            } finally {
+                producer.close();// закрытие соединения
             }
-            logger.info("Все данные успешно переданы");
+
+
         } catch(Exception e) {
             logger.error("Ошибка при отправке сообщений в кафку",e);
             Thread.currentThread().interrupt(); // разрываем соединение
